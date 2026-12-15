@@ -1,0 +1,81 @@
+# ==============================================================================
+# PeopleCore Enterprise HRMS — Render Free-Tier Blueprint ($0.00/month)
+# ==============================================================================
+# Strictly Free-Tier resources ONLY:
+#   1. peoplecore-db  (Free PostgreSQL — 1 GB storage, expires after 30 days)
+#   2. peoplecore-api (Free Web Service — 512 MB RAM, sleeps after 15m idle;
+#                      consolidates Express + loopback Payroll & Analytics)
+#   3. peoplecore-web (Free Static Site — $0, 0 RAM, 0 sleep, CDN-backed)
+#
+# ZERO paid services, ZERO persistent disks, ZERO paid workers, ZERO paid Redis.
+# ==============================================================================
+
+databases:
+  - name: peoplecore-db
+    plan: free
+    databaseName: peoplecore
+    user: peoplecore
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: peoplecore-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./infrastructure/docker/Dockerfile.render-api
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: peoplecore-db
+          property: connectionString
+      - key: REDIS_ENABLED
+        value: "false"
+      - key: AUTO_SEED_DEMO
+        value: "true"
+      - key: EXPOSE_METRICS
+        value: "false"
+      - key: AI_ENABLED
+        value: "true"
+      - key: AI_PROVIDER
+        value: mock
+      - key: AI_MODEL
+        value: peoplecore-mock-v1
+      - key: STORAGE_ADAPTER
+        value: local
+      - key: STORAGE_LOCAL_DIR
+        value: /tmp/peoplecore-documents
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: INTERNAL_SERVICE_TOKEN
+        generateValue: true
+      # Update CORS_ORIGIN after first Blueprint deploy to your exact peoplecore-web.onrender.com URL
+      - key: CORS_ORIGIN
+        value: https://peoplecore-web.onrender.com
+
+  - type: web
+    name: peoplecore-web
+    runtime: static
+    buildCommand: npm install --workspace=apps/web && NEXT_OUTPUT_MODE=export npm --workspace=apps/web run build
+    staticPublishPath: apps/web/out
+    envVars:
+      - key: NEXT_OUTPUT_MODE
+        value: export
+      # Update NEXT_PUBLIC_API_URL after first Blueprint deploy if your API slug differs
+      - key: NEXT_PUBLIC_API_URL
+        value: https://peoplecore-api.onrender.com/api/v1
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin

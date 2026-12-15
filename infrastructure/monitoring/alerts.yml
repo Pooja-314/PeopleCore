@@ -1,0 +1,31 @@
+groups:
+  - name: peoplecore-security-and-ai-alerts
+    rules:
+      - alert: UnauthorizedSalaryAccessSpike
+        expr: increase(peoplecore_unauthorized_salary_attempts[5m]) > 3
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Spike in unauthorized salary or payslip access attempts"
+      - alert: AiProviderFallbackHigh
+        expr: increase(peoplecore_ai_fallback_total[10m]) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI provider falling back to mock/degraded mode"
+      - alert: AiAverageLatencyHigh
+        expr: peoplecore_ai_avg_latency_ms > 5000
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI assistant average latency exceeded 5000ms budget"
+      - alert: BackgroundJobsFailing
+        expr: increase(peoplecore_jobs_failed_total[5m]) > 2
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "Background jobs entering Dead-Letter Queue"

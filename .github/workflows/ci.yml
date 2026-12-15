@@ -1,0 +1,69 @@
+name: PeopleCore Enterprise CI & AI Quality Gates
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  node-quality-and-tests:
+    name: TypeScript, Lint, Prisma, API & Frontend Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm install
+      - name: Validate Prisma Schema & Non-Destructive Migration SQL
+        env:
+          DATABASE_URL: postgresql://peoplecore:ci_placeholder_only@localhost:5432/peoplecore?schema=public
+        run: |
+          npx prisma validate --schema=prisma/schema.prisma
+          test -f prisma/migrations/20261215000000_init/migration.sql
+          ! grep -E "DROP TABLE|TRUNCATE|DELETE FROM" prisma/migrations/20261215000000_init/migration.sql
+          npx prisma generate --schema=prisma/schema.prisma
+      - run: npm run typecheck
+      - run: npm run test:api
+      - run: npm run test:web
+      - run: npm run build
+
+  python-payroll-and-ai-eval:
+    name: FastAPI Payroll Precision, Analytics & AI Golden Eval Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r services/payroll-engine/requirements.txt -r services/workforce-analytics/requirements.txt
+      - name: Run Decimal Payroll Engine & H-01 Security Tests (Blocking)
+        run: PYTHONPATH=services/payroll-engine pytest services/payroll-engine/tests -v --junitxml=payroll-junit.xml
+      - name: Run Complete Workforce Analytics, Pipeline, H-02 Security & AI Golden Eval Suite (Blocking)
+        run: PYTHONPATH=services/workforce-analytics pytest services/workforce-analytics/tests -v --junitxml=ai-eval-junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-and-ai-eval-reports
+          path: "*-junit.xml"
+
+  security-and-docker:
+    name: Security Scan & Docker Build Validation
+    runs-on: ubuntu-latest
+    needs: [node-quality-and-tests, python-payroll-and-ai-eval]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secret & Dependency Audit
+        run: |
+          ! grep -rnE "(sk-[a-zA-Z0-9]{20,}|AKIA[0-9A-Z]{16})" apps services prisma prompts agent
+          npm audit --audit-level=high || true
+      - name: Validate Docker Compose Configuration
+        run: docker compose config -q
+      - name: Build Docker Images
+        run: |
+          docker build -f infrastructure/docker/Dockerfile.payroll -t peoplecore/payroll-engine:ci .
+          docker build -f infrastructure/docker/Dockerfile.analytics -t peoplecore/workforce-analytics:ci .
+          docker build -f infrastructure/docker/Dockerfile.api -t peoplecore/api:ci .
+          docker build -f infrastructure/docker/Dockerfile.web -t peoplecore/web:ci .

@@ -1,0 +1,37 @@
+{
+  "name": "peoplecore",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PeopleCore — Enterprise HRMS, Employee Lifecycle, Attendance, Leave, Payroll & Agentic AI Platform",
+  "workspaces": [
+    "apps/*",
+    "services/api",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=services/api run dev",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "build": "npm --workspace=packages/shared-types run build && npm --workspace=services/api run build && npm --workspace=apps/web run build",
+    "build:api": "npm --workspace=services/api run build",
+    "build:web": "npm --workspace=apps/web run build",
+    "lint": "npm --workspace=services/api run lint && npm --workspace=apps/web run lint",
+    "typecheck": "npm --workspace=packages/shared-types run typecheck && npm --workspace=services/api run typecheck && npm --workspace=apps/web run typecheck",
+    "test:api": "npm --workspace=services/api run test",
+    "test:web": "npm --workspace=apps/web run test",
+    "test:e2e": "npm --workspace=apps/web run test:e2e",
+    "test:python:payroll": "python -m pytest services/payroll-engine/tests -v",
+    "test:python:analytics": "python -m pytest services/workforce-analytics/tests -v",
+    "test:ai-eval": "python -m pytest services/workforce-analytics/tests/test_ai_eval.py -v",
+    "prisma:generate": "npx prisma generate --schema=prisma/schema.prisma",
+    "prisma:migrate": "npx prisma migrate dev --schema=prisma/schema.prisma",
+    "prisma:deploy": "npx prisma migrate deploy --schema=prisma/schema.prisma",
+    "prisma:seed": "npx tsx prisma/seed.ts",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down"
+  },
+  "devDependencies": {
+    "prisma": "^5.22.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

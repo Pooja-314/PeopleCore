@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: peoplecore-api
+    static_configs:
+      - targets: ['api:4000']
+  - job_name: peoplecore-payroll-engine
+    static_configs:
+      - targets: ['payroll-engine:8001']
+  - job_name: peoplecore-workforce-analytics
+    static_configs:
+      - targets: ['workforce-analytics:8002']

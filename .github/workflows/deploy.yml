@@ -1,0 +1,46 @@
+name: PeopleCore Approval-Controlled Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target deployment environment"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+      ai_provider:
+        description: "AI provider mode"
+        required: true
+        default: "mock"
+        type: choice
+        options:
+          - mock
+          - openai_compatible
+
+jobs:
+  pre-deploy-gate:
+    name: Pre-Deployment Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config -q
+
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: pre-deploy-gate
+    environment:
+      name: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Encrypted Backup & Prisma Deploy (Template)
+        run: |
+          echo "Target Environment: ${{ inputs.environment }}"
+          echo "AI Provider: ${{ inputs.ai_provider }}"
+          echo "1. Execute ./infrastructure/scripts/backup.sh"
+          echo "2. Execute npx prisma migrate deploy --schema=prisma/schema.prisma"
+          echo "3. Execute docker compose up -d --build"
+          echo "4. Verify /health and /ready across web, api, payroll-engine, and workforce-analytics"

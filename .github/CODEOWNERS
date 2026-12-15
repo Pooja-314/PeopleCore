@@ -1,0 +1,18 @@
+# PeopleCore Code Ownership & Mandatory Review Governance (Assessment 10)
+* @peoplecore/core-engineering
+
+# Payroll calculation, rules, and orchestration require dedicated Payroll Engineering + Security review
+/services/payroll-engine/ @peoplecore/payroll-engineers @peoplecore/security-reviewers
+/services/api/src/modules/payroll/ @peoplecore/payroll-engineers @peoplecore/security-reviewers
+
+# Database schema & migrations require Database Architect review
+/prisma/ @peoplecore/database-architects
+
+# Security middleware & auth require Security Engineering review
+/services/api/src/middleware/auth.ts @peoplecore/security-reviewers
+/services/api/src/modules/auth/ @peoplecore/security-reviewers
+
+# AI prompts, tool schemas, and agent definitions require AI Platform + Security review
+/prompts/ @peoplecore/ai-platform @peoplecore/security-reviewers
+/agent/ @peoplecore/ai-platform @peoplecore/security-reviewers
+/services/api/src/modules/ai/ @peoplecore/ai-platform @peoplecore/security-reviewers

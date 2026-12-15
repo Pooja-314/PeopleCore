@@ -1,0 +1,103 @@
+{
+  "protocol": "MCP-Compatible Tool Registry v1.0",
+  "service": "peoplecore-agent-tools",
+  "tools": [
+    {
+      "name": "get_department_attendance",
+      "mode": "READ_ONLY",
+      "requiredPermissions": ["attendance:read_team"],
+      "timeoutMs": 5000,
+      "description": "Retrieves recent attendance summary and active headcount for a department within the caller's tenant.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "departmentId": { "type": "string", "format": "uuid" },
+          "days": { "type": "integer", "minimum": 1, "maximum": 30, "default": 14 }
+        },
+        "required": ["departmentId"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_team_leave_requests",
+      "mode": "READ_ONLY",
+      "requiredPermissions": ["leaves:approve_team"],
+      "timeoutMs": 5000,
+      "description": "Lists pending leave requests for a department or reporting team.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "departmentId": { "type": "string", "format": "uuid" }
+        },
+        "required": ["departmentId"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_employee_leave_balance",
+      "mode": "READ_ONLY",
+      "requiredPermissions": ["leaves:approve_team"],
+      "timeoutMs": 5000,
+      "description": "Checks remaining available leave days for a specific employee and leave type.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "employeeId": { "type": "string", "format": "uuid" },
+          "leaveTypeId": { "type": "string", "format": "uuid" },
+          "year": { "type": "integer" }
+        },
+        "required": ["employeeId", "leaveTypeId"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "calculate_leave_impact",
+      "mode": "READ_ONLY",
+      "requiredPermissions": ["leaves:approve_team"],
+      "timeoutMs": 5000,
+      "description": "Detects overlapping date clusters and calculates department staffing coverage percentage.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "departmentId": { "type": "string", "format": "uuid" }
+        },
+        "required": ["departmentId"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "prepare_leave_recommendation",
+      "mode": "READ_ONLY",
+      "requiredPermissions": ["agent:run"],
+      "timeoutMs": 5000,
+      "description": "Generates a structured approval/stagger/escalation recommendation based on staffing impact.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "departmentId": { "type": "string", "format": "uuid" }
+        },
+        "required": ["departmentId"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "execute_leave_decision",
+      "mode": "WRITE_REQUIRES_HITL",
+      "requiredPermissions": ["agent:approve", "leaves:approve_team"],
+      "timeoutMs": 8000,
+      "requiresHumanApproval": true,
+      "idempotent": true,
+      "description": "Applies an approved leave decision transactionally after explicit human confirmation.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "leaveRequestIds": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+          "decision": { "type": "string", "enum": ["APPROVED", "REJECTED", "ESCALATED"] },
+          "comment": { "type": "string", "maxLength": 500 }
+        },
+        "required": ["leaveRequestIds", "decision"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

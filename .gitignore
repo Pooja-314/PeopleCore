@@ -1,0 +1,52 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+
+# Environment & Secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production
+.env.production.local
+.env.render
+backups/
+*.age
+*.gcm
+*.sql.gz
+*.sql.gz.enc
+*.pem
+*.key
+1796707968008-9d7xx96t1jg-07-peoplecore-project-assessment.docx
+
+# Storage & Runtime artifacts
+storage/
+logs/
+*.log
+playwright-report/
+test-results/
+coverage/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,510 @@
+openapi: 3.0.3
+info:
+  title: PeopleCore Enterprise HRMS API
+  version: 1.0.0
+  description: >
+    Complete OpenAPI 3.0 specification matching all implemented PeopleCore Express REST endpoints (/api/v1)
+    and documenting internal FastAPI service-to-service authentication (X-Internal-Token + X-Actor-* propagation).
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Express Core Business API
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    internalServiceToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+  schemas:
+    ApiSuccess:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data: { type: object }
+        meta:
+          type: object
+          properties:
+            requestId: { type: string }
+            timestamp: { type: string, format: date-time }
+    ApiError:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+        meta:
+          type: object
+          properties:
+            requestId: { type: string }
+            timestamp: { type: string, format: date-time }
+security:
+  - bearerAuth: []
+paths:
+  # --- Authentication ---
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Authenticate user and issue JWT access + refresh tokens
+      security: []
+      responses:
+        "200": { description: Session tokens and role permissions }
+        "401": { description: Invalid credentials }
+  /auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Rotate refresh token with reuse-attack family revocation
+      security: []
+      responses:
+        "200": { description: Rotated access and refresh tokens }
+        "401": { description: Invalid, expired, or reused token }
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Revoke refresh token(s) and record audit event
+      responses:
+        "200": { description: Revoked }
+  /auth/me:
+    get:
+      tags: [Authentication]
+      summary: Retrieve authenticated user session and linked employee profile
+      responses:
+        "200": { description: Authenticated user and employee profile }
+        "401": { description: Unauthorized }
+
+  # --- Employees ---
+  /employees:
+    get:
+      tags: [Employees]
+      summary: List paginated employees (requires employees:read; salary fields strictly omitted)
+      responses:
+        "200": { description: Paginated employee directory }
+    post:
+      tags: [Employees]
+      summary: Create employee with HIRED history record (requires employees:write)
+      responses:
+        "201": { description: Created }
+        "403": { description: Forbidden }
+  /employees/{id}:
+    get:
+      tags: [Employees]
+      summary: Get employee profile details without salary fields (requires employees:read)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: Employee profile }
+        "404": { description: Not found }
+    patch:
+      tags: [Employees]
+      summary: Update employee details with circular manager hierarchy check (requires employees:write)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: Updated }
+        "400": { description: Circular hierarchy or validation error }
+  /employees/{id}/lifecycle:
+    post:
+      tags: [Employees]
+      summary: Execute lifecycle transition (CONFIRMED, PROMOTED, TRANSFERRED, RESIGNED, OFFBOARDED)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: Lifecycle transition persisted }
+
+  # --- Organization ---
+  /organization/departments:
+    get:
+      tags: [Organization]
+      summary: List tenant departments and employee counts (requires organization:read)
+      responses: { "200": { description: Departments } }
+    post:
+      tags: [Organization]
+      summary: Create department (requires organization:write)
+      responses: { "201": { description: Created } }
+  /organization/designations:
+    get:
+      tags: [Organization]
+      summary: List designations and grades (requires organization:read)
+      responses: { "200": { description: Designations } }
+    post:
+      tags: [Organization]
+      summary: Create designation (requires organization:write)
+      responses: { "201": { description: Created } }
+  /organization/org-chart:
+    get:
+      tags: [Organization]
+      summary: Retrieve cycle-free reporting hierarchy tree (requires organization:read)
+      responses: { "200": { description: Org chart tree } }
+
+  # --- Onboarding ---
+  /onboarding/templates:
+    get:
+      tags: [Onboarding]
+      summary: List onboarding templates (requires onboarding:read)
+      responses: { "200": { description: Templates } }
+  /onboarding/instances:
+    get:
+      tags: [Onboarding]
+      summary: List authorized onboarding/offboarding instances (requires onboarding:read)
+      responses: { "200": { description: Instances } }
+    post:
+      tags: [Onboarding]
+      summary: Start onboarding or offboarding workflow (requires onboarding:write)
+      responses: { "201": { description: Workflow started } }
+  /onboarding/tasks/{taskId}:
+    patch:
+      tags: [Onboarding]
+      summary: Update task status (enforces ownerRole, manager reporting scope, and offboarding restrictions)
+      parameters: [{ name: taskId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: Task updated }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+
+  # --- Attendance & Shifts ---
+  /attendance/punch:
+    post:
+      tags: [Attendance]
+      summary: Idempotent UTC check-in / check-out supporting overnight shifts (requires attendance:punch)
+      responses: { "201": { description: Punch recorded } }
+  /attendance/records:
+    get:
+      tags: [Attendance]
+      summary: Retrieve self, team, or organization attendance records (requires attendance:punch)
+      responses: { "200": { description: Attendance records } }
+  /attendance/corrections:
+    get:
+      tags: [Attendance]
+      summary: List attendance correction requests
+      responses: { "200": { description: Corrections } }
+    post:
+      tags: [Attendance]
+      summary: Submit attendance correction request for own record
+      responses: { "201": { description: Correction submitted } }
+  /attendance/corrections/{id}/review:
+    post:
+      tags: [Attendance]
+      summary: Approve or reject attendance correction transactionally (requires attendance:manage)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Correction reviewed } }
+  /attendance/shifts:
+    get:
+      tags: [Attendance]
+      summary: List fixed, flexible, rotational, and overnight shifts
+      responses: { "200": { description: Shifts } }
+    post:
+      tags: [Attendance]
+      summary: Create shift definition (requires attendance:manage)
+      responses: { "201": { description: Shift created } }
+  /attendance/holidays:
+    get:
+      tags: [Attendance]
+      summary: List tenant holiday calendar
+      responses: { "200": { description: Holidays } }
+
+  # --- Leaves ---
+  /leaves/types:
+    get:
+      tags: [Leaves]
+      summary: List leave types and policies (requires leaves:apply)
+      responses: { "200": { description: Leave types } }
+  /leaves/balances:
+    get:
+      tags: [Leaves]
+      summary: List employee leave balances with available days calculation
+      responses: { "200": { description: Leave balances } }
+  /leaves/requests:
+    get:
+      tags: [Leaves]
+      summary: List self, team, or organization leave requests
+      responses: { "200": { description: Leave requests } }
+    post:
+      tags: [Leaves]
+      summary: Apply for leave with transactional overlap, holiday, and optimistic balance checks
+      responses:
+        "201": { description: Leave request created }
+        "409": { description: Overlap or concurrent modification }
+  /leaves/requests/{id}/decide:
+    post:
+      tags: [Leaves]
+      summary: Approve/reject/escalate leave enforcing Manager -> HR chain, no self-approval, and atomic claim
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: Decision recorded }
+        "403": { description: Forbidden or HR_APPROVAL_REQUIRED }
+        "409": { description: Invalid state or concurrent modification }
+  /leaves/requests/{id}/cancel:
+    post:
+      tags: [Leaves]
+      summary: Cancel pending leave request and release pending balance transactionally
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Cancelled } }
+
+  # --- Payroll & Payslips ---
+  /payroll/components:
+    get:
+      tags: [Payroll]
+      summary: List salary components (requires salary:read; blocked for Employee/Manager/HR)
+      responses: { "200": { description: Salary components }, "403": { description: Forbidden } }
+  /payroll/structures:
+    get:
+      tags: [Payroll]
+      summary: List employee salary structures (requires salary:read)
+      responses: { "200": { description: Salary structures }, "403": { description: Forbidden } }
+  /payroll/periods:
+    get:
+      tags: [Payroll]
+      summary: List payroll periods (requires payroll:read)
+      responses: { "200": { description: Periods } }
+    post:
+      tags: [Payroll]
+      summary: Create payroll period (requires payroll:run)
+      responses: { "201": { description: Period created } }
+  /payroll/runs:
+    get:
+      tags: [Payroll]
+      summary: List payroll runs (requires payroll:read)
+      responses: { "200": { description: Payroll runs }, "403": { description: Forbidden } }
+    post:
+      tags: [Payroll]
+      summary: Execute authoritative FastAPI Decimal payroll run with idempotency, period-clipped unpaid leave, and FAILED run recovery
+      responses:
+        "201": { description: Payroll run validated and persisted }
+        "409": { description: Duplicate payroll run }
+        "503": { description: FastAPI payroll engine unavailable (fail-closed) }
+  /payroll/runs/{id}:
+    get:
+      tags: [Payroll]
+      summary: Get payroll run reconciliation details and adjustments (requires payroll:read)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Payroll run detail } }
+  /payroll/runs/{id}/approve:
+    post:
+      tags: [Payroll]
+      summary: Finalize payroll run (immutable), generate payslips, and enqueue notification job (requires payroll:approve)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Finalized } }
+  /payroll/runs/{id}/adjustments:
+    post:
+      tags: [Payroll]
+      summary: Record traceable PayrollAdjustment against a payroll run (requires payroll:run)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "201": { description: Adjustment recorded } }
+  /payroll/runs/{id}/export:
+    get:
+      tags: [Payroll]
+      summary: Export synthetic sandbox bank CSV (preserves calculation reproducibilityChecksum; records CSV checksum in IntegrationRecord)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Synthetic CSV and checksums } }
+  /payroll/payslips:
+    get:
+      tags: [Payslips]
+      summary: Retrieve own payslips (or all payslips with payslips:read_all)
+      responses: { "200": { description: Payslips }, "403": { description: Forbidden } }
+  /payroll/payslips/{id}:
+    get:
+      tags: [Payslips]
+      summary: Retrieve single payslip with strict owner/payroll authorization
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Payslip }, "403": { description: Forbidden } }
+
+  # --- Performance ---
+  /performance/cycles:
+    get:
+      tags: [Performance]
+      summary: List performance review cycles (requires performance:read)
+      responses: { "200": { description: Cycles } }
+  /performance/goals:
+    get:
+      tags: [Performance]
+      summary: List authorized performance goals
+      responses: { "200": { description: Goals } }
+    post:
+      tags: [Performance]
+      summary: Create performance goal (enforces self / direct-manager / HR performance:manage authorization)
+      responses: { "201": { description: Goal created }, "403": { description: Forbidden } }
+  /performance/reviews:
+    get:
+      tags: [Performance]
+      summary: List authorized performance reviews
+      responses: { "200": { description: Reviews } }
+  /performance/reviews/{id}/self-assessment:
+    post:
+      tags: [Performance]
+      summary: Submit own self-assessment
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Self-assessment submitted } }
+  /performance/reviews/{id}/manager-assessment:
+    post:
+      tags: [Performance]
+      summary: Complete manager assessment (requires performance:review_team)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Review completed } }
+
+  # --- Documents ---
+  /documents:
+    get:
+      tags: [Documents]
+      summary: List accessScope-authorized employee documents (requires documents:read)
+      responses: { "200": { description: Documents } }
+    post:
+      tags: [Documents]
+      summary: Upload versioned document with SHA-256 checksum (requires documents:write)
+      responses: { "201": { description: Document uploaded } }
+  /documents/{id}/download:
+    get:
+      tags: [Documents]
+      summary: Download authorized document with audit log entry
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Binary stream }, "403": { description: Forbidden } }
+
+  # --- Workforce Analytics (FastAPI Delegated) ---
+  /analytics/report:
+    get:
+      tags: [Workforce Analytics]
+      summary: Compute live workforce analytics via FastAPI (:8002) using X-Internal-Token & trusted X-Actor-* propagation (requires analytics:read)
+      parameters: [{ name: department, in: query, schema: { type: string } }]
+      responses:
+        "200": { description: Authoritative workforce analytics report }
+        "403": { description: Forbidden }
+        "503": { description: Workforce analytics service unavailable }
+
+  # --- Integrations ---
+  /integrations/webhooks/calendar:
+    post:
+      tags: [Integrations]
+      summary: Receive calendar webhook verified via HMAC-SHA256 X-PeopleCore-Signature
+      security: []
+      responses: { "200": { description: Accepted }, "401": { description: Invalid signature } }
+  /integrations/health:
+    get:
+      tags: [Integrations]
+      summary: Inspect sandbox adapter health status (requires integrations:manage)
+      responses: { "200": { description: Adapter health } }
+  /integrations/records:
+    get:
+      tags: [Integrations]
+      summary: List recent integration delivery records (requires integrations:manage)
+      responses: { "200": { description: Integration records } }
+  /integrations/test-email:
+    post:
+      tags: [Integrations]
+      summary: Dispatch sandbox email notification (requires integrations:manage)
+      responses: { "200": { description: Dispatched } }
+  /integrations/sync-calendar:
+    post:
+      tags: [Integrations]
+      summary: Upsert sandbox calendar event (requires integrations:manage)
+      responses: { "200": { description: Synced } }
+
+  # --- AI Assistant & Stateful Agent ---
+  /ai/tools:
+    get:
+      tags: [AI Agent]
+      summary: Retrieve MCP-compatible JSON schemas for agent tools (requires ai:query)
+      responses: { "200": { description: Tool registry schemas } }
+  /ai/conversations:
+    get:
+      tags: [AI Assistant]
+      summary: Retrieve authenticated user's own conversation history (requires ai:query)
+      responses: { "200": { description: Conversations } }
+  /ai/chat:
+    post:
+      tags: [AI Assistant]
+      summary: Grounded RAG Q&A with conversation ownership check, tenant/role isolation, prompt-injection defense, and SSE streaming
+      responses:
+        "200": { description: Grounded response with source citations }
+        "403": { description: Unauthorized conversation }
+        "404": { description: Cross-tenant or missing conversation }
+  /ai/messages/{id}/feedback:
+    post:
+      tags: [AI Assistant]
+      summary: Submit rating/note feedback on own conversation message (enforces tenant & user ownership)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Feedback saved }, "403": { description: Forbidden }, "404": { description: Not found } }
+  /ai/documents:
+    get:
+      tags: [AI Knowledge Base]
+      summary: List tenant AI knowledge base documents (requires ai:manage)
+      responses: { "200": { description: AI documents } }
+    post:
+      tags: [AI Knowledge Base]
+      summary: Ingest/re-index role-scoped knowledge document (requires ai:manage)
+      responses: { "201": { description: Ingested } }
+  /ai/documents/{id}/revoke:
+    post:
+      tags: [AI Knowledge Base]
+      summary: Revoke AI document immediately excluding its chunks from retrieval (requires ai:manage)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Revoked } }
+  /ai/agent/executions:
+    get:
+      tags: [AI Agent]
+      summary: List scoped agent executions (own userId for Managers; tenant-wide for HR/Admin)
+      responses: { "200": { description: Agent executions with checkpoints and approvals } }
+    post:
+      tags: [AI Agent]
+      summary: Start 10-state HR Leave Operations Agent (pauses at HUMAN_APPROVAL_REQUIRED)
+      responses: { "201": { description: Agent execution state } }
+  /ai/agent/approvals/{approvalId}/decide:
+    post:
+      tags: [AI Agent]
+      summary: Decide pending HumanApproval (enforces atomic claim, direct-report scope, and HR escalation rules)
+      parameters: [{ name: approvalId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Resumed to COMPLETED or ESCALATED }, "403": { description: Forbidden }, "409": { description: Already decided } }
+
+  # --- Admin, Audit & Incident Ops ---
+  /admin/dashboard:
+    get:
+      tags: [Administration]
+      summary: Live executive KPIs from PostgreSQL (redacts payroll totals without payroll:read)
+      responses: { "200": { description: Dashboard KPIs } }
+  /admin/notifications:
+    get:
+      tags: [Administration]
+      summary: List current user notifications
+      responses: { "200": { description: Notifications } }
+  /admin/notifications/{id}/read:
+    patch:
+      tags: [Administration]
+      summary: Mark notification as read
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: Marked read } }
+  /admin/feature-flags:
+    get:
+      tags: [Administration]
+      summary: List tenant runtime feature flags
+      responses: { "200": { description: Feature flags } }
+  /admin/feature-flags/{key}:
+    patch:
+      tags: [Administration]
+      summary: Toggle runtime feature flag (requires admin:manage)
+      parameters: [{ name: key, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Updated } }
+  /admin/users:
+    get:
+      tags: [Administration]
+      summary: List tenant users and roles (requires admin:manage)
+      responses: { "200": { description: Users } }
+  /admin/roles:
+    get:
+      tags: [Administration]
+      summary: List tenant roles and permissions (requires admin:manage)
+      responses: { "200": { description: Roles } }
+  /admin/monitoring:
+    get:
+      tags: [Administration]
+      summary: Operational metrics, durable worker failed jobs, and repeatable job schedules (requires admin:manage)
+      responses: { "200": { description: Monitoring snapshot } }
+  /audit:
+    get:
+      tags: [Audit]
+      summary: Query immutable security and operational audit trail (requires audit:read)
+      responses: { "200": { description: Paginated audit logs } }
+  /incidents/simulate:
+    post:
+      tags: [Incident Response]
+      summary: Execute controlled incident simulation (requires admin:manage)
+      responses: { "200": { description: Simulation report } }

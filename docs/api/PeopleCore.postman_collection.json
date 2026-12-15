@@ -1,0 +1,102 @@
+{
+  "info": {
+    "name": "PeopleCore Enterprise HRMS API Collection",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Complete Postman collection for PeopleCore HRMS REST APIs, Payroll Engine, Analytics, AI Assistant, and Stateful Agent."
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "token", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Auth — Login (Admin)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"admin@peoplecore.local\",\n  \"password\": \"PeopleCore@2026!\",\n  \"tenantCode\": \"ACME\"\n}"
+        }
+      }
+    },
+    {
+      "name": "2. Dashboard — Live KPIs",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/admin/dashboard"
+      }
+    },
+    {
+      "name": "3. Employees — Directory",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/employees?page=1&limit=20"
+      }
+    },
+    {
+      "name": "4. Attendance — Check In (Idempotent UTC)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/attendance/punch",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventType\": \"CHECK_IN\",\n  \"idempotencyKey\": \"postman-checkin-001\"\n}"
+        }
+      }
+    },
+    {
+      "name": "5. Leaves — Balances",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/leaves/balances?year=2026"
+      }
+    },
+    {
+      "name": "6. Payroll — List Runs (RBAC Protected)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/payroll/runs"
+      }
+    },
+    {
+      "name": "7. AI Assistant — Grounded Policy Query",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/ai/chat",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"How many days of Annual Leave do full-time employees accrue?\"\n}"
+        }
+      }
+    },
+    {
+      "name": "8. Stateful Agent — Analyze Department Leave Impact",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/ai/agent/executions",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"prompt\": \"Analyze pending leave requests for my department and recommend approvals\",\n  \"idempotencyKey\": \"postman-agent-001\"\n}"
+        }
+      }
+    }
+  ]
+}
