@@ -21,3 +21,23 @@
 - **Headers & CORS**: `helmet` security headers, explicit `CORS_ORIGIN` allowlist, `express.json({ limit: '2mb' })`, `express-rate-limit`.
 - **Document Upload Security**: Strict MIME allowlist, 5 MB file size limit, sanitized filenames, SHA-256 checksums, `X-Content-Type-Options: nosniff`, and server-enforced `accessScope` checks on download.
 - **Audit Logging**: Immutable `AuditLog` records logins, failed logins, access denials, employee lifecycle changes, leave approvals, payroll runs, payslip accesses, document accesses, prompt-injection blocks, and human-in-the-loop agent approvals—with sensitive data redacted via `redactSensitive()`.
+
+
+---
+
+## Role-Aware Dashboard & Analytics Scoping
+
+All dashboard and analytics queries derive their data scope **strictly server-side** via `resolveDashboardScope(req.user)` in `services/api/src/modules/security/authz.helpers.ts`, using the existing 32-permission RBAC model (no client-supplied scope or tenant ID is ever trusted):
+
+| Role | Server Scope | Scope Label | `/admin/dashboard` Data Boundary | `/analytics/report` Data Boundary |
+|---|---|---|---|---|
+| `ADMIN` | `ORGANIZATION` | `Organization View` | Full tenant KPIs, department distribution, completed attendance trend, payroll totals (with `payroll:read`), system health (`failedJobsCount`) | Full tenant (optional `?department=`) |
+| `HR_OFFICER` | `ORGANIZATION_HR` | `HR Operations` | Tenant HR KPIs, onboarding, HR-escalated leaves, expiring docs (30d), dept distribution, attendance trend; `payrollStatus: null` (zero financial totals) | Full tenant HR (optional `?department=`) |
+| `PAYROLL_SPECIALIST` | `PAYROLL` | `Payroll Operations` | Open pay period, salary structure coverage, open exceptions, unpaid leave & overtime inputs, latest & recent payroll runs with gross/net totals | Full tenant payroll inputs (optional `?department=`) |
+| `MANAGER` | `TEAM` | `Team View` | Strictly `Employee.managerId = req.user.employeeId` (fail-closed empty if `employeeId` missing); team headcount, team leaves, team attendance trend, own pending HITL; no org attrition or payroll totals | Automatically filtered to `managerId = req.user.employeeId`; ignores `?department=` override |
+| `EMPLOYEE` | `SELF` | `My Workspace` | Strictly `employeeId = req.user.employeeId`; own attendance, assigned shift, own leave balances & requests, own latest payslip (`payslips:read_own`), expiring doc reminder, company holidays | `403 FORBIDDEN` (`analytics:read` required) |
+
+### Additional Guarantees
+- **Attendance Chart Accuracy**: `buildAttendanceTrend()` excludes the incomplete current UTC day from historical trend series and exposes it separately as `todayAttendanceInProgress`, preventing partial check-in counts from creating misleading drops.
+- **Frontend Cache Isolation**: `AuthContext` clears the TanStack Query cache on both `login()` and `logout()`, and dashboard queries include `[user.id, user.role]` in their query keys.
+- **Action Button Gating**: `Launch AI Agent` renders only when `can('agent:run')` is true (independently enforced server-side by `requirePermission('agent:run')`).

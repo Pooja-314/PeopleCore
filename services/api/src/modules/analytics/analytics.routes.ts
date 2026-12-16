@@ -3,19 +3,63 @@ import { prisma } from '../../infrastructure/prisma';
 import { authenticate, requirePermission } from '../../middleware/auth';
 import { sendSuccess } from '../../middleware/errorHandler';
 import { requestWorkforceAnalyticsReport } from '../../infrastructure/internalClient';
+import { DASHBOARD_SCOPE_LABELS, resolveDashboardScope } from '../security/authz.helpers';
 
 export const analyticsRouter = Router();
 analyticsRouter.use(authenticate);
 
-// GET /api/v1/analytics/report — Fetches tenant data from PostgreSQL and delegates calculation to FastAPI (:8002)
+// GET /api/v1/analytics/report — Fetches server-scoped tenant data from PostgreSQL and delegates calculation to FastAPI (:8002)
 analyticsRouter.get('/report', requirePermission('analytics:read'), async (req, res, next) => {
   try {
-    const tenantId = req.user!.tenantId;
-    const departmentFilter = (req.query.department as string | undefined)?.trim() || undefined;
+    const actor = req.user!;
+    const tenantId = actor.tenantId;
+    const scope = resolveDashboardScope(actor);
+    const scopeLabel = DASHBOARD_SCOPE_LABELS[scope];
+
+    // MANAGER is strictly scoped to direct reports (Employee.managerId = actor.employeeId);
+    // never allow a manager to widen scope by omitting or manipulating ?department=.
+    const isTeamScoped = scope === 'TEAM';
+    if (isTeamScoped && !actor.employeeId) {
+      return sendSuccess(req, res, {
+        scope,
+        scopeLabel,
+        summary: {
+          totalEmployees: 0,
+          activeEmployees: 0,
+          exitedEmployees: 0,
+          attritionRatePct: 0,
+          attendanceRatePct: 100,
+          absenteeismRatePct: 0,
+          totalOvertimeHours: 0,
+        },
+        departmentDistribution: [],
+        workforceComposition: [],
+        hiringTrend: [],
+        attritionTrend: [],
+        attendanceTrend: [],
+        leaveUtilization: [],
+      });
+    }
+
+    const departmentFilter = isTeamScoped
+      ? undefined
+      : (req.query.department as string | undefined)?.trim() || undefined;
+
+    const employeeWhere = isTeamScoped
+      ? { tenantId, deletedAt: null, managerId: actor.employeeId! }
+      : { tenantId, deletedAt: null };
+
+    const attendanceWhere = isTeamScoped
+      ? { tenantId, employee: { managerId: actor.employeeId!, deletedAt: null } }
+      : { tenantId };
+
+    const leaveWhere = isTeamScoped
+      ? { tenantId, employee: { managerId: actor.employeeId!, deletedAt: null } }
+      : { tenantId };
 
     const [employees, attendance, leaves] = await Promise.all([
       prisma.employee.findMany({
-        where: { tenantId, deletedAt: null },
+        where: employeeWhere,
         select: {
           id: true,
           status: true,
@@ -26,7 +70,7 @@ analyticsRouter.get('/report', requirePermission('analytics:read'), async (req, 
         },
       }),
       prisma.attendanceRecord.findMany({
-        where: { tenantId },
+        where: attendanceWhere,
         select: {
           workDate: true,
           status: true,
@@ -39,7 +83,7 @@ analyticsRouter.get('/report', requirePermission('analytics:read'), async (req, 
         take: 1000,
       }),
       prisma.leaveRequest.findMany({
-        where: { tenantId },
+        where: leaveWhere,
         select: {
           totalDays: true,
           status: true,
@@ -79,15 +123,19 @@ analyticsRouter.get('/report', requirePermission('analytics:read'), async (req, 
     const report = await requestWorkforceAnalyticsReport({
       payload,
       actor: {
-        tenantId: req.user!.tenantId,
-        userId: req.user!.id,
-        role: req.user!.role,
-        permissions: req.user!.permissions,
+        tenantId: actor.tenantId,
+        userId: actor.id,
+        role: actor.role,
+        permissions: actor.permissions,
       },
       correlationId: req.correlationId,
     });
 
-    return sendSuccess(req, res, report);
+    return sendSuccess(req, res, {
+      ...(report as Record<string, unknown>),
+      scope,
+      scopeLabel,
+    });
   } catch (err) {
     next(err);
   }

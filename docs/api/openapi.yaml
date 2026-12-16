@@ -364,10 +364,10 @@ paths:
   /analytics/report:
     get:
       tags: [Workforce Analytics]
-      summary: Compute live workforce analytics via FastAPI (:8002) using X-Internal-Token & trusted X-Actor-* propagation (requires analytics:read)
-      parameters: [{ name: department, in: query, schema: { type: string } }]
+      summary: Compute live server-scoped workforce analytics via FastAPI (:8002) using X-Internal-Token & trusted X-Actor-* propagation (requires analytics:read; MANAGER auto-scoped to direct reports)
+      parameters: [{ name: department, in: query, schema: { type: string }, description: Optional department filter (ignored for MANAGER team-scoped callers) }]
       responses:
-        "200": { description: Authoritative workforce analytics report }
+        "200": { description: Authoritative server-scoped workforce analytics report with scope and scopeLabel }
         "403": { description: Forbidden }
         "503": { description: Workforce analytics service unavailable }
 
@@ -459,8 +459,10 @@ paths:
   /admin/dashboard:
     get:
       tags: [Administration]
-      summary: Live executive KPIs from PostgreSQL (redacts payroll totals without payroll:read)
-      responses: { "200": { description: Dashboard KPIs } }
+      summary: Role-scoped live dashboard payload (ORGANIZATION, ORGANIZATION_HR, PAYROLL, TEAM, or SELF derived server-side from authenticated RBAC principal)
+      responses:
+        "200":
+          description: Server-scoped dashboard payload containing scope, scopeLabel, role-authorized metrics, and todayAttendanceInProgress where applicable
   /admin/notifications:
     get:
       tags: [Administration]

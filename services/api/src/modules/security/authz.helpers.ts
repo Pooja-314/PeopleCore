@@ -161,3 +161,77 @@ export function evaluateLeaveDecisionTransition(params: {
     shouldReleasePendingBalance: nextStatus === 'REJECTED',
   };
 }
+
+export type DashboardScope = 'ORGANIZATION' | 'ORGANIZATION_HR' | 'PAYROLL' | 'TEAM' | 'SELF';
+
+export const DASHBOARD_SCOPE_LABELS: Record<DashboardScope, string> = {
+  ORGANIZATION: 'Organization View',
+  ORGANIZATION_HR: 'HR Operations',
+  PAYROLL: 'Payroll Operations',
+  TEAM: 'Team View',
+  SELF: 'My Workspace',
+};
+
+/**
+ * Derives the authoritative dashboard/analytics data scope strictly from the
+ * authenticated server-side principal and RBAC permissions. Never trusts client input.
+ */
+export function resolveDashboardScope(actor: AuthActor): DashboardScope {
+  if (actor.role === 'ADMIN' || actor.permissions.includes('admin:manage')) {
+    return 'ORGANIZATION';
+  }
+  if (actor.role === 'HR_OFFICER' || (actor.permissions.includes('leaves:approve_all') && !actor.permissions.includes('payroll:read'))) {
+    return 'ORGANIZATION_HR';
+  }
+  if (actor.role === 'PAYROLL_SPECIALIST' || actor.permissions.includes('payroll:read')) {
+    return 'PAYROLL';
+  }
+  if (actor.role === 'MANAGER' || actor.permissions.includes('leaves:approve_team')) {
+    return 'TEAM';
+  }
+  return 'SELF';
+}
+
+export interface AttendanceTrendPoint {
+  date: string;
+  present: number;
+  absent: number;
+}
+
+export interface TodayAttendanceInProgress extends AttendanceTrendPoint {
+  inProgress: true;
+}
+
+/**
+ * Aggregates attendance records by UTC date while excluding the incomplete
+ * current UTC day from the historical trend line so partial check-ins never
+ * render as a misleading cliff drop.
+ */
+export function buildAttendanceTrend(
+  rows: Array<{ workDate: Date; status: string; _count: number }>,
+  todayUtcKey: string,
+  maxHistoryDays = 10
+): {
+  attendanceTrend: AttendanceTrendPoint[];
+  todayAttendanceInProgress: TodayAttendanceInProgress | null;
+} {
+  const trendMap = new Map<string, AttendanceTrendPoint>();
+  for (const row of rows) {
+    const key = row.workDate.toISOString().slice(0, 10);
+    if (!trendMap.has(key)) trendMap.set(key, { date: key, present: 0, absent: 0 });
+    const item = trendMap.get(key)!;
+    if (row.status === 'PRESENT') item.present += row._count;
+    if (row.status === 'ABSENT') item.absent += row._count;
+  }
+
+  const todayEntry = trendMap.get(todayUtcKey) ?? null;
+  const historical = Array.from(trendMap.values())
+    .filter((entry) => entry.date < todayUtcKey)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-maxHistoryDays);
+
+  return {
+    attendanceTrend: historical,
+    todayAttendanceInProgress: todayEntry ? { ...todayEntry, inProgress: true } : null,
+  };
+}

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { apiRequest, clearTokens, setTokens } from '@/lib/api';
 
 export interface SessionUser {
@@ -25,6 +26,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -49,6 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: 'POST',
       body: JSON.stringify({ email, password, tenantCode }),
     });
+    queryClient.clear();
     setTokens(data.accessToken, data.refreshToken);
     localStorage.setItem('pc_user', JSON.stringify(data.user));
     setUser(data.user);
@@ -62,6 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Ignore network errors during logout
     }
     clearTokens();
+    queryClient.clear();
     setUser(null);
   };
 

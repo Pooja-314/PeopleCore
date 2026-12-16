@@ -4,19 +4,28 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import LoginPage from '../src/app/login/page';
 import AssistantPage from '../src/app/(dashboard)/assistant/page';
+import RoleAwareDashboardPage from '../src/app/(dashboard)/page';
 import * as apiModule from '../src/lib/api';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 
+let mockAuthState = {
+  login: vi.fn().mockResolvedValue(undefined),
+  user: {
+    id: 'u-1',
+    role: 'EMPLOYEE',
+    firstName: 'Alice',
+    lastName: 'Smith',
+    permissions: ['ai:query', 'attendance:punch', 'payslips:read_own'],
+  },
+  loading: false,
+  can: (perm: string) => mockAuthState.user.permissions.includes(perm),
+};
+
 vi.mock('@/context/AuthContext', () => ({
-  useAuth: () => ({
-    login: vi.fn().mockResolvedValue(undefined),
-    user: { id: 'u-1', role: 'EMPLOYEE', firstName: 'Alice', lastName: 'Smith', permissions: ['ai:query'] },
-    loading: false,
-    can: (perm: string) => perm === 'ai:query',
-  }),
+  useAuth: () => mockAuthState,
 }));
 
 function renderWithQuery(ui: React.ReactElement) {
@@ -26,6 +35,18 @@ function renderWithQuery(ui: React.ReactElement) {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  mockAuthState = {
+    login: vi.fn().mockResolvedValue(undefined),
+    user: {
+      id: 'u-1',
+      role: 'EMPLOYEE',
+      firstName: 'Alice',
+      lastName: 'Smith',
+      permissions: ['ai:query', 'attendance:punch', 'payslips:read_own'],
+    },
+    loading: false,
+    can: (perm: string) => mockAuthState.user.permissions.includes(perm),
+  };
 });
 
 describe('PeopleCore Frontend Login & Role Selector (Assessment 01 & 12)', () => {
@@ -79,5 +100,119 @@ describe('F-04: AI Assistant Conversation History UI', () => {
     vi.spyOn(apiModule, 'apiRequest').mockRejectedValueOnce(new Error('Network error'));
     renderWithQuery(<AssistantPage />);
     expect(await screen.findByText('Failed to load conversation history.')).toBeInTheDocument();
+  });
+});
+
+describe('Role-Aware Dashboard Composition & RBAC Gating', () => {
+  it('renders EMPLOYEE My Workspace without executive metrics or Launch AI Agent CTA', async () => {
+    vi.spyOn(apiModule, 'apiRequest').mockResolvedValueOnce({
+      scope: 'SELF',
+      scopeLabel: 'My Workspace',
+      personal: {
+        todayAttendance: { status: 'PRESENT', checkInAt: '2026-12-15T09:00:00Z' },
+        assignedShift: { name: 'Day Shift', startTime: '09:00', endTime: '17:30', timezone: 'UTC' },
+        leaveBalances: [{ code: 'ANNUAL', leaveType: 'Annual Leave', used: 3, pending: 0, available: 17 }],
+        recentLeaveRequests: [],
+        latestPayslip: { period: 'October 2026', netSalary: '5345.00', currency: 'USD' },
+        expiringDocumentsCount: 0,
+      },
+      upcomingHolidays: [],
+    });
+
+    renderWithQuery(<RoleAwareDashboardPage />);
+    expect(await screen.findByText('My Workspace')).toBeInTheDocument();
+    expect(screen.getByText('My Leave Balances')).toBeInTheDocument();
+    expect(screen.getByText('AI Policy Assistant')).toBeInTheDocument();
+    expect(screen.queryByText('Launch AI Agent')).not.toBeInTheDocument();
+    expect(screen.queryByText('Attrition Rate')).not.toBeInTheDocument();
+    expect(screen.queryByText('Total Net Disbursement')).not.toBeInTheDocument();
+  });
+
+  it('renders MANAGER Team View with 15 direct reports and Launch AI Agent CTA without payroll totals', async () => {
+    mockAuthState.user = {
+      id: 'u-mgr',
+      role: 'MANAGER',
+      firstName: 'Aarav',
+      lastName: 'Sharma',
+      permissions: ['attendance:punch', 'leaves:approve_team', 'analytics:read', 'ai:query', 'agent:run', 'agent:approve'],
+    };
+    vi.spyOn(apiModule, 'apiRequest')
+      .mockResolvedValueOnce({
+        scope: 'TEAM',
+        scopeLabel: 'Team View',
+        teamKpis: {
+          teamHeadcount: 15,
+          teamActive: 15,
+          teamPresentToday: 1,
+          teamAbsentToday: 0,
+          pendingTeamLeaveApprovals: 2,
+          teamOnboardingInProgress: 1,
+          pendingAgentApprovals: 0,
+        },
+        attendanceTrend: [],
+        todayAttendanceInProgress: { date: '2026-12-15', present: 1, absent: 0, inProgress: true },
+        pendingTeamLeaves: [],
+        upcomingHolidays: [],
+      })
+      .mockResolvedValueOnce({
+        scope: 'TEAM',
+        scopeLabel: 'Team View',
+        summary: { attendanceRatePct: 96, absenteeismRatePct: 4, totalOvertimeHours: 8 },
+        leaveUtilization: [],
+      });
+
+    renderWithQuery(<RoleAwareDashboardPage />);
+    expect(await screen.findByText('Team View')).toBeInTheDocument();
+    expect(screen.getByText('My Team Headcount')).toBeInTheDocument();
+    expect(screen.getByText('15')).toBeInTheDocument();
+    expect(screen.getByText('Launch AI Agent')).toBeInTheDocument();
+    expect(screen.getByText(/Today \(2026-12-15\) In Progress/i)).toBeInTheDocument();
+    expect(screen.queryByText('Total Net Disbursement')).not.toBeInTheDocument();
+  });
+
+  it('renders PAYROLL_SPECIALIST Payroll Operations with net disbursement and without Launch AI Agent', async () => {
+    mockAuthState.user = {
+      id: 'u-pay',
+      role: 'PAYROLL_SPECIALIST',
+      firstName: 'Marcus',
+      lastName: 'Chen',
+      permissions: ['payroll:read', 'payroll:run', 'analytics:read', 'ai:query'],
+    };
+    vi.spyOn(apiModule, 'apiRequest')
+      .mockResolvedValueOnce({
+        scope: 'PAYROLL',
+        scopeLabel: 'Payroll Operations',
+        payrollMetrics: {
+          currentPeriod: { code: '2026-11', name: 'November 2026', status: 'OPEN' },
+          activeEmployees: 100,
+          salaryStructuresActive: 100,
+          salaryCoveragePct: 100,
+          openExceptionsCount: 0,
+          unpaidLeaveDaysApproved: 2,
+          overtimeHoursRecorded: 18,
+          recentRuns: [],
+        },
+        payrollStatus: {
+          period: 'October 2026',
+          status: 'FINALIZED',
+          totalEmployees: 30,
+          totalGross: '240000.00',
+          totalNet: '192000.00',
+          currency: 'USD',
+        },
+        upcomingHolidays: [],
+      })
+      .mockResolvedValueOnce({
+        scope: 'PAYROLL',
+        scopeLabel: 'Payroll Operations',
+        summary: { attendanceRatePct: 95, absenteeismRatePct: 5, totalOvertimeHours: 18 },
+        leaveUtilization: [],
+      });
+
+    renderWithQuery(<RoleAwareDashboardPage />);
+    expect(await screen.findByText('Payroll Operations')).toBeInTheDocument();
+    expect(screen.getByText('Total Net Disbursement')).toBeInTheDocument();
+    expect(screen.queryByText('Launch AI Agent')).not.toBeInTheDocument();
+    expect(screen.getByText('AI Policy Assistant')).toBeInTheDocument();
   });
 });
