@@ -1,8 +1,10 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
-COPY package.json ./
+COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/
-RUN npm install --workspace=apps/web
+COPY packages/shared-types/package.json packages/shared-types/
+COPY services/api/package.json services/api/
+RUN npm ci --workspace=apps/web
 COPY apps/web ./apps/web
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
